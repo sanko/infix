@@ -301,8 +301,8 @@ c23_nodiscard infix_executable_t infix_executable_alloc(size_t size) {
     }
     exec.rw_ptr = code;
     exec.rx_ptr = code;
-#elif defined(INFIX_OS_MACOS) || defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || defined(INFIX_OS_DRAGONFLY) || \
-    defined(INFIX_OS_HURD)
+#elif defined(INFIX_OS_MACOS) || defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || \
+    defined(INFIX_OS_DRAGONFLY) || defined(INFIX_OS_HURD)
     // Single-mapping POSIX platforms. Allocate as RW, later change to RX via mprotect.
     void * code = MAP_FAILED;
 #if defined(MAP_ANON)
@@ -462,8 +462,42 @@ static void _infix_register_seh_windows_x64(infix_executable_t * exec,
         ui->UnwindCode[3].UnwindOp = UWOP_PUSH_NONVOL;
         ui->UnwindCode[3].OpInfo = 5;  // RBP
     }
+    else if (category != INFIX_EXECUTABLE_DIRECT && prologue_size == 6) {
+        // Bound forward trampoline: push rbp (1), push r13 (2), mov rbp, rsp (3)
+        ui->CountOfCodes = 3;
+        ui->UnwindCode[0].CodeOffset = 6;
+        ui->UnwindCode[0].UnwindOp = UWOP_SET_FPREG;
+        ui->UnwindCode[0].OpInfo = 0;
+
+        ui->UnwindCode[1].CodeOffset = 3;
+        ui->UnwindCode[1].UnwindOp = UWOP_PUSH_NONVOL;
+        ui->UnwindCode[1].OpInfo = 13;  // R13
+
+        ui->UnwindCode[2].CodeOffset = 1;
+        ui->UnwindCode[2].UnwindOp = UWOP_PUSH_NONVOL;
+        ui->UnwindCode[2].OpInfo = 5;  // RBP
+    }
+    else if (category != INFIX_EXECUTABLE_DIRECT && prologue_size == 8) {
+        // Unbound forward trampoline: push rbp (1), push r12 (2), push r13 (2), mov rbp, rsp (3)
+        ui->CountOfCodes = 4;
+        ui->UnwindCode[0].CodeOffset = 8;
+        ui->UnwindCode[0].UnwindOp = UWOP_SET_FPREG;
+        ui->UnwindCode[0].OpInfo = 0;
+
+        ui->UnwindCode[1].CodeOffset = 5;
+        ui->UnwindCode[1].UnwindOp = UWOP_PUSH_NONVOL;
+        ui->UnwindCode[1].OpInfo = 13;  // R13
+
+        ui->UnwindCode[2].CodeOffset = 3;
+        ui->UnwindCode[2].UnwindOp = UWOP_PUSH_NONVOL;
+        ui->UnwindCode[2].OpInfo = 12;  // R12
+
+        ui->UnwindCode[3].CodeOffset = 1;
+        ui->UnwindCode[3].UnwindOp = UWOP_PUSH_NONVOL;
+        ui->UnwindCode[3].OpInfo = 5;  // RBP
+    }
     else {
-        // Forward or Direct Trampoline: push rbp, push r12-r15, mov rbp, rsp, and rsp -16, [sub rsp, alloc]
+        // Direct Trampoline: push rbp, push r12-r15, mov rbp, rsp, and rsp -16, [sub rsp, alloc]
         ui->CountOfCodes = 6;
         // Opcodes in reverse order:
         ui->UnwindCode[0].CodeOffset = 12;  // After mov rbp, rsp
@@ -637,7 +671,8 @@ static void _infix_register_seh_windows_arm64(infix_executable_t * exec,
  *          and a Frame Description Entry (FDE) that match the stack behavior
  *          of our trampolines (standard RBP-based frame).
  */
-static c23_maybe_unused void _infix_register_eh_frame_linux_x64(infix_executable_t * exec, infix_executable_category_t category) {
+static c23_maybe_unused void _infix_register_eh_frame_linux_x64(infix_executable_t * exec,
+                                                                infix_executable_category_t category) {
     // Simplified .eh_frame layout: [ CIE | FDE | Terminator ]
     const size_t cie_size = 32;
     const size_t fde_size = 64;
@@ -884,11 +919,10 @@ void infix_executable_free(infix_executable_t exec) {
         mprotect(exec.rw_ptr, exec.size, PROT_NONE);
         munmap(exec.rw_ptr, exec.size);
     }
-#elif defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || defined(INFIX_OS_DRAGONFLY) || \
-    defined(INFIX_OS_HURD)
+#elif defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || defined(INFIX_OS_DRAGONFLY) || defined(INFIX_OS_HURD)
     // Other single-mapping POSIX systems.
     if (exec.rw_ptr) {
-        //mprotect(exec.rw_ptr, exec.size, PROT_NONE);
+        // mprotect(exec.rw_ptr, exec.size, PROT_NONE);
         munmap(exec.rw_ptr, exec.size);
     }
 #else
@@ -1013,8 +1047,7 @@ c23_nodiscard bool infix_executable_make_executable(infix_executable_t * exec,
     }
     if (!result)
         _infix_set_system_error(INFIX_CATEGORY_ALLOCATION, INFIX_CODE_PROTECTION_FAILURE, errno, nullptr);
-#elif defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || defined(INFIX_OS_DRAGONFLY) || \
-    defined(INFIX_OS_HURD)
+#elif defined(INFIX_OS_ANDROID) || defined(INFIX_OS_OPENBSD) || defined(INFIX_OS_DRAGONFLY) || defined(INFIX_OS_HURD)
     // Other single-mapping POSIX platforms use mprotect.
     result = (mprotect(exec->rw_ptr, exec->size, PROT_READ | PROT_EXEC) == 0);
     if (!result)
