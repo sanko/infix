@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Might be time for a new stable release?
+
 ### Added
 
 - `infix_arena_get_mark()` and `infix_arena_rewind()` let callers capture the current allocation state of an arena chain and rewind it later, resetting the marked block and every secondary block for immediate reuse. This gives hosts a way to reuse per-call arenas instead of destroying and recreating them (Affix uses it to recycle its 4096-byte argument arenas across FFI calls).
+
+### Changed
+
+- Bound forward and direct trampolines no longer perform redundant runtime null-checks on the target function pointer. Their address is validated and bound at JIT compile time anyway. If you unload a lib at runtime, that's on you.
+- Trampoline prologues and epilogues streamlined to eliminate unnecessary callee saved register preservation for arguments consumed prior to the call instruction.
 
 ### Fixed
 
@@ -100,8 +107,8 @@ This release expands platform stability. Focus was on SEH and DWARF unwinding, f
 - Move to a pre-calculated hash field in `_infix_registry_entry_t`. Lookups and rehashing now use this stored hash, significantly reducing string hashing overhead during type resolution and registry scaling.
 - Optimized Type Registry memory management: Internal hash table buckets are now heap-allocated and freed during rehashes, preventing memory "leaks" within the registry's arena.
 - Improve C++ Mangling Support:
-    - Itanium (GCC/Clang): Implemented full substitution support (`S_`, `S0_`, etc.) for complex or repeated types.
-    - MSVC: Implemented type back-references (`0-9`) for parameter lists.
+  - Itanium (GCC/Clang): Implemented full substitution support (`S_`, `S0_`, etc.) for complex or repeated types.
+  - MSVC: Implemented type back-references (`0-9`) for parameter lists.
 
 ### Fixed
 
@@ -186,12 +193,13 @@ This release contains real-world usage fixes since I'm using it in Affix.pm and 
 We'll find out where I go from here.
 
 ### Added
+
 - **Direct Marshalling API:** A new, high-performance API (`infix_forward_create_direct`) for language bindings. This allows the JIT compiler to call user-provided marshaller functions directly, bypassing intermediate argument buffers and reducing overhead.
   - Added `infix_forward_create_direct`, `infix_forward_get_direct_code`.
   - Added `infix_direct_arg_handler_t` and `infix_direct_value_t`.
   - See #26.
 - Shared Arena Optimization API: Introduced a new set of advanced API functions (`infix_registry_create_in_arena`, `infix_forward_create_in_arena`, etc.) that allow the type registry and trampolines to be created within a user-provided, shared memory arena. When objects share an arena, the library avoids deep-copying named type metadata and instead shares pointers to the canonical types, significantly reducing memory consumption and improving trampoline creation performance for applications with many FFI calls referencing a common set of types.
-- Semantic Name Preservation for All Types: The type system can now preserve a semantic name for *any* type defined in a registry, not just structs and unions. An alias like `@MyInt = int32;` or `@MyHandle = *void;` will now produce a type that is structurally identical to its definition but carries the semantic name for introspection.
+- Semantic Name Preservation for All Types: The type system can now preserve a semantic name for _any_ type defined in a registry, not just structs and unions. An alias like `@MyInt = int32;` or `@MyHandle = *void;` will now produce a type that is structurally identical to its definition but carries the semantic name for introspection.
 - New Introspection API: Added `infix_type_get_name(const infix_type* type)` to the public API. This function is now the canonical way to retrieve the semantic alias of any type object, if one exists.
 - Added full support for C-style bitfields in structs using the syntax `name : type : width` (e.g., `flags:uint32:3`). The layout engine correctly packs them according to System V rules.
 - Added support for C99 Flexible Array Members using the syntax `name : [ ? : type ]`. The layout engine correctly handles their alignment and placement at the end of structs.
@@ -228,11 +236,11 @@ Really sanding down the rough edges this time around. This release includes sign
 - Improved `wchar_t` Guidance: Added a dedicated cookbook recipe explaining the best-practice for handling `wchar_t` and other semantic string types via the Type Registry, ensuring signatures are unambiguous and introspectable.
 - Enhanced High-Level API for Registered Types. The primary creation functions (`infix_forward_create`, `infix_forward_create_unbound`, `infix_reverse_create_callback`, and `infix_reverse_create_closure`) can now directly accept a registered named type as a signature.
 
-    ```c
-    // The high-level API now understands the "@Name" syntax directly.
-    // Assume the registry already has "@Adder_add_fn = (*{ val: int }, int) -> int;"
-    infix_reverse_create_callback(&ctx, "@Adder_add_fn", (void*)Adder_add, reg);
-    ```
+  ```c
+  // The high-level API now understands the "@Name" syntax directly.
+  // Assume the registry already has "@Adder_add_fn = (*{ val: int }, int) -> int;"
+  infix_reverse_create_callback(&ctx, "@Adder_add_fn", (void*)Adder_add, reg);
+  ```
 
 - The `infix_read_global` and `infix_write_global` functions now take an additional `infix_registry_t*` argument to support reading and writing global variables that are defined by a named type (e.g., `@MyStruct`).
 
@@ -284,6 +292,7 @@ Everything. It's brand new.
   A comprehensive suite of getter functions to inspect the layout of any type at runtime, including its size, alignment, and the name/offset/type of every member. This is ideal for building dynamic language bindings and data marshallers.
 
 #### Security & Hardening
+
 - W^X Memory Protection: JIT-compiled code is never writable and executable at the same time, enforced with platform-native APIs (`VirtualProtect`, `mprotect`, `MAP_JIT`).
 - Guard Pages: Freed trampolines are made inaccessible to cause a safe, immediate crash on any use-after-free attempt.
 - Read-Only Contexts: The internal metadata for reverse callbacks is made read-only after creation to prevent runtime memory corruption vulnerabilities.
@@ -292,12 +301,14 @@ Everything. It's brand new.
 - Fuzz Tested: The entire API surface, especially the signature parser and ABI classifiers, is continuously validated with `libFuzzer` and `AFL++` to find and fix potential crashes and hangs.
 
 #### Performance & Memory Management
+
 - High-Performance Design: The API separates the one-time JIT compilation cost from the near-native call-time overhead, making cached trampolines extremely fast.
 - Arena Allocator: All type metadata is managed by a fast, efficient arena allocator, eliminating memory leaks and simplifying the manual API.
 - Self-Contained Objects: Trampoline handles (`infix_forward_t`, `infix_reverse_t`) perform a deep copy of all necessary type information, making them fully self-contained and immune to use-after-free errors from other parts of the system.
 - Zero Dependencies: The library is written in pure C11 and has no external library dependencies.
 
 #### Platform Support
+
 - Architectures: x86-64 and AArch64 (ARM64).
 - ABIs:
   - System V AMD64 ABI (Linux, macOS, BSDs on x86-64)
