@@ -41,6 +41,9 @@
 #endif
 
 #include "common/infix_config.h"
+#if defined(_MSC_VER) || defined(_WIN32)
+#define _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH 1
+#endif
 #include <cwctype>
 #include <infix/infix.h>
 #include <iostream>
