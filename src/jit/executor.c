@@ -595,9 +595,15 @@ static void _infix_register_seh_windows_arm64(infix_executable_t * exec,
         unwind_codes[code_idx++] = 0xC8;  // stp x29, x30, [sp, #-16]!
         unwind_codes[code_idx++] = 0xE4;  // end
     }
+    else if (category != INFIX_EXECUTABLE_DIRECT) {
+        // Forward Prologue: stp x29, x30; stp x19, x20; mov x29, sp
+        unwind_codes[code_idx++] = 0xE1;  // mov x29, sp
+        unwind_codes[code_idx++] = 0xD2;  // stp x19, x20, [sp, #-16]!
+        unwind_codes[code_idx++] = 0xC8;  // stp x29, x30, [sp, #-16]!
+        unwind_codes[code_idx++] = 0xE4;  // end
+    }
     else {
-        // Forward or Direct Prologue: stp x29, x30, [sp, #-16]!; stp x19, x20, ...; stp x21, x22, ...; mov x29, sp; sub
-        // sp, sp, #alloc
+        // Direct Prologue: stp x29, x30; stp x19, x20; stp x21, x22; mov x29, sp
         unwind_codes[code_idx++] = 0xE1;  // mov x29, sp
         unwind_codes[code_idx++] = 0xD4;  // stp x21, x22, [sp, #-16]!
         unwind_codes[code_idx++] = 0xD2;  // stp x19, x20, [sp, #-16]!
@@ -737,6 +743,23 @@ static c23_maybe_unused void _infix_register_eh_frame_linux_x64(infix_executable
         *p++ = 0x85;
         *p++ = 0x04;  // offset rdi (5), 4
     }
+    else if (category != INFIX_EXECUTABLE_DIRECT) {
+        // Forward Prologue: push rbp; mov rbp, rsp; push r12; push r13
+        *p++ = 0x41;
+        *p++ = 0x0e;
+        *p++ = 16;  // loc +1: def_cfa_offset 16
+        *p++ = 0x86;
+        *p++ = 0x02;  // rbp at CFA - 16
+        *p++ = 0x43;
+        *p++ = 0x0d;
+        *p++ = 0x06;  // loc +3: def_cfa_register rbp
+        *p++ = 0x42;
+        *p++ = 0x8c;
+        *p++ = 0x03;  // loc +2: r12 at CFA - 24
+        *p++ = 0x42;
+        *p++ = 0x8d;
+        *p++ = 0x04;  // loc +2: r13 at CFA - 32
+    }
     else {
         // push rbp; mov rbp, rsp; push r12; push r13; push r14; push r15
         *p++ = 0x41;  // loc +1 (after push rbp)
@@ -841,6 +864,26 @@ static void _infix_register_eh_frame_arm64(infix_executable_t * exec, infix_exec
         *p++ = 0x41;  // loc +1 (4 bytes, after mov)
         *p++ = 0x0d;
         *p++ = 29;  // def_cfa_register r29
+    }
+    else if (category != INFIX_EXECUTABLE_DIRECT) {
+        // stp x29, x30; stp x19, x20; mov x29, sp
+        *p++ = 0x41;
+        *p++ = 0x0e;
+        *p++ = 16;
+        *p++ = 0x9d;
+        *p++ = 2;  // x29 at CFA - 16
+        *p++ = 0x9e;
+        *p++ = 1;  // x30 at CFA - 8
+        *p++ = 0x41;
+        *p++ = 0x0e;
+        *p++ = 32;
+        *p++ = 0x93;
+        *p++ = 4;  // x19 at CFA - 32
+        *p++ = 0x94;
+        *p++ = 3;  // x20 at CFA - 24
+        *p++ = 0x41;
+        *p++ = 0x0d;
+        *p++ = 29;  // def_cfa_register x29
     }
     else {
         // stp x29, x30, [sp, #-16]!; stp x19, x20, ...; stp x21, x22, ...; mov x29, sp
